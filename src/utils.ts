@@ -116,8 +116,8 @@ export const parseShareIntent = (
       [];
     const isMedia = files.every(
       (file) =>
-        file.mimeType.startsWith("image/") ||
-        file.mimeType.startsWith("video/"),
+        file.mimeType?.startsWith("image/") ||
+        file.mimeType?.startsWith("video/"),
     );
     result = {
       ...SHAREINTENT_DEFAULTVALUE,
