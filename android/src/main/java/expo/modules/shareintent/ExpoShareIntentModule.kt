@@ -112,6 +112,8 @@ class ExpoShareIntentModule : Module() {
         }
 
         fun handleShareIntent(intent: Intent) {
+            // only handle intents carrying a MIME type (a plain deep link has none and must not relaunch the activity)
+            if (intent.type == null) return
             val activity = instance?.currentActivity
             if (activity != null && !activity.isTaskRoot) {
                 val newIntent = Intent(intent).apply {
@@ -121,7 +123,6 @@ class ExpoShareIntentModule : Module() {
                 activity.finish()
                 return
             }
-            if (intent.type == null) return
             if (intent.type!!.startsWith("text/plain")) {
                 // text / urls
                 if (intent.action == Intent.ACTION_SEND) {
