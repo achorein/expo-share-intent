@@ -32,6 +32,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Date
+import java.util.UUID
 
 
 class ExpoShareIntentModule : Module() {
@@ -295,6 +296,10 @@ class ExpoShareIntentModule : Module() {
             val column = "_display_name"
             val projection = arrayOf(column)
             var targetFile: File? = null
+            // One directory per copy: files sharing a display name (e.g. several "image.jpg")
+            // must not overwrite each other in the cache.
+            val targetDir = File(context.cacheDir, "expo-share-intent/${UUID.randomUUID()}")
+            targetDir.mkdirs()
             try {
                 cursor = resolver.query(uri, projection, selection, selectionArgs, null)
                 if (cursor != null && cursor.moveToFirst()) {
@@ -303,8 +308,8 @@ class ExpoShareIntentModule : Module() {
                     Log.i("FileDirectory", "File name: $fileName")
                     val safeName = fileName?.let { File(it).name }.orEmpty()
                     if (safeName.isNotEmpty()) {
-                        val candidate = File(context.cacheDir, safeName)
-                        val cacheRoot = context.cacheDir.canonicalPath + File.separator
+                        val candidate = File(targetDir, safeName)
+                        val cacheRoot = targetDir.canonicalPath + File.separator
                         if (candidate.canonicalPath.startsWith(cacheRoot)) {
                             targetFile = candidate
                         }
@@ -323,7 +328,7 @@ class ExpoShareIntentModule : Module() {
                     }
                 }
                 val type = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
-                targetFile = File(context.cacheDir, "${prefix}_${Date().time}.$type")
+                targetFile = File(targetDir, "${prefix}_${Date().time}.$type")
             }
 
             resolver.openInputStream(uri)?.use { input ->
