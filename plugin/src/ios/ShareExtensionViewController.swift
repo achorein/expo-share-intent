@@ -238,91 +238,91 @@ class ShareViewController: UIViewController {
 
 
   private func handleImages(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
-    Task.detached {
-      do {
-        let item = try await attachment.loadItem(forTypeIdentifier: self.imageContentType)
+    // Awaited (no detached task): the caller loops over attachments in order and the last one
+    // saves sharedMedia, so earlier images must be appended before it runs.
+    do {
+      let item = try await attachment.loadItem(forTypeIdentifier: self.imageContentType)
+      
+      await MainActor.run {
+        var url: URL? = nil
         
-        Task { @MainActor in
-          var url: URL? = nil
-          
-          if let dataURL = item as? URL {
-            url = dataURL
-          } else if let imageData = item as? UIImage {
-            url = self.saveScreenshot(imageData)
-            if url == nil {
-              NSLog("[ERROR] handleImages: saveScreenshot returned nil")
-            }
-          } else if let data = item as? Data {
-            if let image = UIImage(data: data) {
-              url = self.saveScreenshot(image)
-            } else {
-              NSLog("[ERROR] handleImages: Failed to create UIImage from Data")
-            }
+        if let dataURL = item as? URL {
+          url = dataURL
+        } else if let imageData = item as? UIImage {
+          url = self.saveScreenshot(imageData)
+          if url == nil {
+            NSLog("[ERROR] handleImages: saveScreenshot returned nil")
+          }
+        } else if let data = item as? Data {
+          if let image = UIImage(data: data) {
+            url = self.saveScreenshot(image)
           } else {
-            NSLog("[ERROR] handleImages: Item is unexpected type: \(type(of: item))")
+            NSLog("[ERROR] handleImages: Failed to create UIImage from Data")
           }
+        } else {
+          NSLog("[ERROR] handleImages: Item is unexpected type: \(type(of: item))")
+        }
 
-          guard let safeURL = url else {
-            NSLog("[ERROR] handleImages: Failed to get URL for image item")
-            self.dismissWithError(message: "Failed to process image")
-            return
-          }
+        guard let safeURL = url else {
+          NSLog("[ERROR] handleImages: Failed to get URL for image item")
+          self.dismissWithError(message: "Failed to process image")
+          return
+        }
 
-          var pixelWidth: Int? = nil
-          var pixelHeight: Int? = nil
-          if let imageSource = CGImageSourceCreateWithURL(safeURL as CFURL, nil) {
-            if let imageProperties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil)
-              as Dictionary?
+        var pixelWidth: Int? = nil
+        var pixelHeight: Int? = nil
+        if let imageSource = CGImageSourceCreateWithURL(safeURL as CFURL, nil) {
+          if let imageProperties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil)
+            as Dictionary?
+          {
+            pixelWidth = imageProperties[kCGImagePropertyPixelWidth] as? Int
+            pixelHeight = imageProperties[kCGImagePropertyPixelHeight] as? Int
+            // Check orientation and flip size if required
+            if let orientationNumber = imageProperties[kCGImagePropertyOrientation] as! CFNumber?
             {
-              pixelWidth = imageProperties[kCGImagePropertyPixelWidth] as? Int
-              pixelHeight = imageProperties[kCGImagePropertyPixelHeight] as? Int
-              // Check orientation and flip size if required
-              if let orientationNumber = imageProperties[kCGImagePropertyOrientation] as! CFNumber?
-              {
-                var orientation: Int = 0
-                CFNumberGetValue(orientationNumber, .intType, &orientation)
-                if orientation > 4 {
-                  let temp: Int? = pixelWidth
-                  pixelWidth = pixelHeight
-                  pixelHeight = temp
-                }
+              var orientation: Int = 0
+              CFNumberGetValue(orientationNumber, .intType, &orientation)
+              if orientation > 4 {
+                let temp: Int? = pixelWidth
+                pixelWidth = pixelHeight
+                pixelHeight = temp
               }
             }
           }
-
-          // Always copy
-          let fileName = self.getFileName(from: safeURL, type: .image)
-          let fileExtension = self.getExtension(from: safeURL, type: .image)
-          let fileSize = self.getFileSize(from: safeURL)
-          let mimeType = safeURL.mimeType(ext: fileExtension)
-          let newName = "\(UUID().uuidString).\(fileExtension)"
-          let newPath = FileManager.default
-            .containerURL(
-              forSecurityApplicationGroupIdentifier: self.hostAppGroupIdentifier)!
-            .appendingPathComponent(newName)
-          
-          let copied = Self.copyFile(at: safeURL, to: newPath)
-          
-          if copied {
-            self.sharedMedia.append(
-              SharedMediaFile(
-                path: newPath.absoluteString, thumbnail: nil, fileName: fileName,
-                fileSize: fileSize, width: pixelWidth, height: pixelHeight, duration: nil,
-                mimeType: mimeType, type: .image))
-          }
-
-          // If this is the last item, save imagesData in userDefaults and redirect to host app
-          if index == (content.attachments?.count)! - 1 {
-            let userDefaults = UserDefaults(suiteName: self.hostAppGroupIdentifier)
-            userDefaults?.set(self.toData(data: self.sharedMedia), forKey: self.sharedKey)
-            userDefaults?.synchronize()
-            self.redirectToHostApp(type: .media)
-          }
         }
-      } catch {
-        NSLog("[ERROR] handleImages: Exception loading image item: \(error)")
-        await self.dismissWithError(message: "Cannot load image content: \(error.localizedDescription)")
+
+        // Always copy
+        let fileName = self.getFileName(from: safeURL, type: .image)
+        let fileExtension = self.getExtension(from: safeURL, type: .image)
+        let fileSize = self.getFileSize(from: safeURL)
+        let mimeType = safeURL.mimeType(ext: fileExtension)
+        let newName = "\(UUID().uuidString).\(fileExtension)"
+        let newPath = FileManager.default
+          .containerURL(
+            forSecurityApplicationGroupIdentifier: self.hostAppGroupIdentifier)!
+          .appendingPathComponent(newName)
+        
+        let copied = Self.copyFile(at: safeURL, to: newPath)
+        
+        if copied {
+          self.sharedMedia.append(
+            SharedMediaFile(
+              path: newPath.absoluteString, thumbnail: nil, fileName: fileName,
+              fileSize: fileSize, width: pixelWidth, height: pixelHeight, duration: nil,
+              mimeType: mimeType, type: .image))
+        }
+
+        // If this is the last item, save imagesData in userDefaults and redirect to host app
+        if index == (content.attachments?.count)! - 1 {
+          let userDefaults = UserDefaults(suiteName: self.hostAppGroupIdentifier)
+          userDefaults?.set(self.toData(data: self.sharedMedia), forKey: self.sharedKey)
+          userDefaults?.synchronize()
+          self.redirectToHostApp(type: .media)
+        }
       }
+    } catch {
+      NSLog("[ERROR] handleImages: Exception loading image item: \(error)")
+      await self.dismissWithError(message: "Cannot load image content: \(error.localizedDescription)")
     }
   }
 
