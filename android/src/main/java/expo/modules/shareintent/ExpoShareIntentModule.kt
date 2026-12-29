@@ -92,6 +92,14 @@ class ExpoShareIntentModule : Module() {
                 null
             } ?: "application/octet-stream"
 
+            // copies the file to the cache: resolve it only once
+            val filePath = instance?.getAbsolutePath(uri)
+            // some providers do not expose a display name, but the JS side expects one
+            val safeFileName = fileName?.takeIf { it.isNotBlank() }
+                ?: filePath?.let { File(it).name }
+                ?: uri.lastPathSegment?.let { File(it).name }
+                ?: "file"
+
             var mediaWidth: String? = null;
             var mediaHeight: String? = null;
             var mediaDuration: String? = null;
@@ -116,7 +124,7 @@ class ExpoShareIntentModule : Module() {
                 try {
                     val mediaRetriever = MediaMetadataRetriever()
                     retriever = mediaRetriever
-                    mediaRetriever.setDataSource(instance?.getAbsolutePath(uri))
+                    mediaRetriever.setDataSource(filePath)
                     mediaWidth = mediaRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?.toString()
                     mediaHeight = mediaRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?.toString()
                     // Check orientation and flip size if required
@@ -142,8 +150,8 @@ class ExpoShareIntentModule : Module() {
 
             return mapOf(
                     "contentUri" to uri.toString(),
-                    "filePath" to instance?.getAbsolutePath(uri),
-                    "fileName" to fileName,
+                    "filePath" to filePath,
+                    "fileName" to safeFileName,
                     "fileSize" to fileSize,
                     "mimeType" to mimeType,
                     "width" to mediaWidth,
