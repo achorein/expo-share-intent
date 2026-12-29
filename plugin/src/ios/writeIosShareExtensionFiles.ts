@@ -173,8 +173,7 @@ export function getPrivacyInfoContent() {
     NSPrivacyAccessedAPITypes: [
       {
         NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults",
-        // 1C8F.1: UserDefaults shared with the main app through the App Group
-        NSPrivacyAccessedAPITypeReasons: ["CA92.1", "1C8F.1"],
+        NSPrivacyAccessedAPITypeReasons: ["1C8F.1"],
       },
     ],
     NSPrivacyCollectedDataTypes: [],
