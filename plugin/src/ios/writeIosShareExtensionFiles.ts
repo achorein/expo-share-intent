@@ -132,7 +132,9 @@ export function getShareExtensionInfoContent(
   return plist.build({
     CFBundleName: "$(PRODUCT_NAME)",
     CFBundleDisplayName:
-      parameters.iosShareExtensionName || `${appName} - Share Extension`,
+      parameters.iosShareExtensionDisplayName ||
+      parameters.iosShareExtensionName ||
+      `${appName} - Share Extension`,
     CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)",
     CFBundleDevelopmentRegion: "$(DEVELOPMENT_LANGUAGE)",
     CFBundleExecutable: "$(EXECUTABLE_NAME)",

@@ -66,43 +66,92 @@ class ExpoShareIntentModule : Module() {
                     "filePath" to instance?.getAbsolutePath(uri),
                 )
             }
-            val queryResult: Cursor = resolver.query(uri, null, null, null, null)!!
-            queryResult.moveToFirst()
-            val fileName = queryResult.getString(queryResult.getColumnIndex(OpenableColumns.DISPLAY_NAME))
-            val fileSize = queryResult.getString(queryResult.getColumnIndex(OpenableColumns.SIZE))
-            queryResult.close()
+            var fileName: String? = null
+            var fileSize: String? = null
+            try {
+                resolver.query(uri, null, null, null, null)?.use { queryResult ->
+                    if (queryResult.moveToFirst()) {
+                        val nameIndex = queryResult.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIndex >= 0) {
+                            fileName = queryResult.getString(nameIndex)
+                        }
+                        val sizeIndex = queryResult.getColumnIndex(OpenableColumns.SIZE)
+                        if (sizeIndex >= 0) {
+                            fileSize = queryResult.getString(sizeIndex)
+                        }
+                    }
+                }
+            } catch (exception: Exception) {
+                Log.w("ExpoShareIntent", "Cannot query shared URI metadata", exception)
+            }
 
-            val mimeType = resolver.getType(uri)!!
+            val mimeType = try {
+                resolver.getType(uri)?.takeIf { it.isNotBlank() }
+            } catch (exception: Exception) {
+                Log.w("ExpoShareIntent", "Cannot read shared URI MIME type", exception)
+                null
+            } ?: "application/octet-stream"
+
+            // copies the file to the cache: resolve it only once
+            val filePath = instance?.getAbsolutePath(uri)
+            // some providers do not expose a display name, but the JS side expects one
+            val safeFileName = fileName?.takeIf { it.isNotBlank() }
+                ?: filePath?.let { File(it).name }
+                ?: uri.lastPathSegment?.let { File(it).name }
+                ?: "file"
 
             var mediaWidth: String? = null;
             var mediaHeight: String? = null;
             var mediaDuration: String? = null;
             if (mimeType.startsWith("image/")) {
-                val options = BitmapFactory.Options().apply {
-                    inJustDecodeBounds = true
+                try {
+                    val options = BitmapFactory.Options().apply {
+                        inJustDecodeBounds = true
+                    }
+                    resolver.openInputStream(uri)?.use { input ->
+                        BitmapFactory.decodeStream(input, null, options)
+                    }
+                    if (options.outHeight > 0 && options.outWidth > 0) {
+                        mediaHeight = options.outHeight.toString()
+                        mediaWidth = options.outWidth.toString()
+                    }
+                } catch (exception: Exception) {
+                    Log.w("ExpoShareIntent", "Cannot inspect shared image metadata", exception)
                 }
-                BitmapFactory.decodeStream(resolver.openInputStream(uri), null, options)
-                mediaHeight = options.outHeight.toString()
-                mediaWidth = options.outWidth.toString()
             }
             if (mimeType.startsWith("video/")) {
-                val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(instance?.getAbsolutePath(uri))
-                mediaWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt().toString() ?: null
-                mediaHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt().toString() ?: null
-                // Check orientation and flip size if required
-                val metaRotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toInt() ?: 0;
-                if (metaRotation == 90 || metaRotation == 270) {
-                    mediaWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt().toString() ?: null
-                    mediaHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt().toString() ?: null
+                var retriever: MediaMetadataRetriever? = null
+                try {
+                    val mediaRetriever = MediaMetadataRetriever()
+                    retriever = mediaRetriever
+                    mediaRetriever.setDataSource(filePath)
+                    mediaWidth = mediaRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?.toString()
+                    mediaHeight = mediaRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?.toString()
+                    // Check orientation and flip size if required
+                    val metaRotation = mediaRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0;
+                    if (metaRotation == 90 || metaRotation == 270) {
+                        mediaWidth = mediaRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?.toString()
+                        mediaHeight = mediaRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?.toString()
+                    }
+                    mediaDuration = mediaRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull()?.toString()
+                } catch (exception: Exception) {
+                    mediaWidth = null
+                    mediaHeight = null
+                    mediaDuration = null
+                    Log.w("ExpoShareIntent", "Cannot inspect shared video metadata", exception)
+                } finally {
+                    try {
+                        retriever?.release()
+                    } catch (exception: Exception) {
+                        Log.w("ExpoShareIntent", "Cannot release video metadata reader", exception)
+                    }
                 }
-                mediaDuration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toInt().toString() ?: null
             }
 
             return mapOf(
                     "contentUri" to uri.toString(),
-                    "filePath" to instance?.getAbsolutePath(uri),
-                    "fileName" to fileName,
+                    "filePath" to filePath,
+                    "fileName" to safeFileName,
                     "fileSize" to fileSize,
                     "mimeType" to mimeType,
                     "width" to mediaWidth,
@@ -112,6 +161,8 @@ class ExpoShareIntentModule : Module() {
         }
 
         fun handleShareIntent(intent: Intent) {
+            // only handle intents carrying a MIME type (a plain deep link has none and must not relaunch the activity)
+            if (intent.type == null) return
             val activity = instance?.currentActivity
             if (activity != null && !activity.isTaskRoot) {
                 val newIntent = Intent(intent).apply {
@@ -121,7 +172,6 @@ class ExpoShareIntentModule : Module() {
                 activity.finish()
                 return
             }
-            if (intent.type == null) return
             if (intent.type!!.startsWith("text/plain")) {
                 // text / urls
                 if (intent.action == Intent.ACTION_SEND) {
@@ -129,7 +179,10 @@ class ExpoShareIntentModule : Module() {
                         "text" to intent.getStringExtra(Intent.EXTRA_TEXT),
                         "type" to "text",
                         "meta" to mapOf(
-                            "title" to intent.getCharSequenceExtra(Intent.EXTRA_TITLE),
+                            // Browsers (Chrome, Firefox) send the page title in
+                            // EXTRA_SUBJECT rather than EXTRA_TITLE.
+                            "title" to (intent.getCharSequenceExtra(Intent.EXTRA_TITLE)
+                                ?: intent.getStringExtra(Intent.EXTRA_SUBJECT)),
                         )
                     ))
                 } else if (intent.action == Intent.ACTION_VIEW) {

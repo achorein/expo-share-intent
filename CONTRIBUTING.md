@@ -6,9 +6,10 @@ We want this community to be friendly and respectful to each other. Please follo
 
 ### Package source and plugin
 
-To get started with the project, run `yarn install` in the root directory to install the required dependencies :
+This project uses [Yarn 4](https://yarnpkg.com/) through [Corepack](https://yarnpkg.com/corepack). To get started, enable Corepack and run `yarn install` in the root directory to install the required dependencies :
 
 ```sh
+corepack enable
 yarn install
 ```
 
@@ -20,7 +21,7 @@ yarn prepare
 
 > `prepare` also copies `plugin/src/ios/*.swift` into `plugin/build/ios/` (script `copy:plugin-swift`).
 
-Then watch for changes with these two commands (in seperated terminals) :
+Then watch for changes with these two commands (in separated terminals) :
 
 ```
 yarn build:dev
