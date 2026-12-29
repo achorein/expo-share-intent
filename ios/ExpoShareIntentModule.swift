@@ -136,11 +136,20 @@ public class ExpoShareIntentModule: Module {
                     }
                 }
             } else {
+                // A url without fragment (e.g. `myapp://dataUrl=foo` opened from a web page) must not crash the app
+                guard let fragment = url.fragment else {
+                    self.sendEvent(
+                        "onError",
+                        [
+                            "value": "Missing share type in url \(url.absoluteString)"
+                        ])
+                    return "error"
+                }
                 latestText = url.absoluteString
                 let optionalString = latestText
                 // now unwrap it
                 if let unwrapwebUrl = optionalString {
-                    return try? ShareIntentText(text: unwrapwebUrl, type: url.fragment!).toJSON()
+                    return try? ShareIntentText(text: unwrapwebUrl, type: fragment).toJSON()
                 } else {
                     return "empty"
                 }
@@ -148,7 +157,7 @@ public class ExpoShareIntentModule: Module {
             self.sendEvent(
                 "onError",
                 [
-                    "value": "file type is Invalid \(url.fragment!)"
+                    "value": "file type is Invalid \(url.fragment ?? "nil")"
                 ])
             return "error"
         }
