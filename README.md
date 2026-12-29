@@ -61,7 +61,7 @@ yarn add expo-share-intent
 npm install expo-share-intent
 ```
 
-> More info in [#13](https://github.com/achorein/expo-share-intent/issues/13) and [FAQ](https://github.com/achorein/expo-share-intent/edit/main/README.md#config-sync-failed)
+> With Expo SDK 54 or lower (v5.x and below), a patch is also required, see [Config sync failed](#config-sync-failed)
 
 **Requirement: `expo-linking`**
 
@@ -69,26 +69,6 @@ Since Expo52, you also need to install `expo-linking` in your app :
 
 ```
 expo install expo-linking
-```
-
-**Requirement: `patch-package`**
-
-up to version 5.0 this package need a post-install script, if you are on Expo 55 (v6.0+) you don't need this anymore.
-
-- copy the [xcode patch](https://github.com/achorein/expo-share-intent/blob/main/example/basic/patches/xcode%2B3.0.1.patch) in you `patches` project directory (like example)
-- add post-install script to `package.json`
-
-```json
-  "scripts": {
-    ...
-    "postinstall": "patch-package"
-  },
-```
-
-- add `patch-package` for auto patching
-
-```bash
-yarn add patch-package
 ```
 
 **Into your `app.json`:**
@@ -243,7 +223,32 @@ $ yarn prebuild
 TypeError: [ios.xcodeproj]: withIosXcodeprojBaseMod: Cannot read properties of null (reading 'path')
 ```
 
-This package need a post-install script, see `xcode+3.0.1.patch` file in [example/patches](https://github.com/achorein/expo-share-intent/tree/main/example/basic/patches) (more info [#31](https://github.com/achorein/expo-share-intent-demo/issues/31) and [#13](https://github.com/achorein/expo-share-intent/issues/13))
+This only concerns v5.x and below (Expo SDK 54 or lower): these versions need a patch for the `xcode` package. It is not needed anymore since v6.0. More info in [#13](https://github.com/achorein/expo-share-intent/issues/13) and [#31](https://github.com/achorein/expo-share-intent-demo/issues/31).
+
+**With yarn or npm**
+
+- copy the [xcode patch](https://github.com/achorein/expo-share-intent/blob/v5.1.1/example/basic/patches/xcode%2B3.0.1.patch) in the `patches` directory of your project
+- install `patch-package`
+- add a post-install script to your `package.json`
+
+```json
+  "scripts": {
+    ...
+    "postinstall": "patch-package"
+  },
+```
+
+**With pnpm**
+
+- run `pnpm patch xcode@3.0.1`, which prints the path of a temporary directory
+- in this directory, edit `lib/pbxProject.js`
+
+```diff
+-    if (project.pbxGroupByName(group).path)
++    if (project.pbxGroupByName(group)&&project.pbxGroupByName(group).path)
+```
+
+- run the `pnpm patch-commit` command displayed by pnpm
 
 ### Expo Go ?
 
