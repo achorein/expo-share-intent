@@ -19,16 +19,17 @@ Ensure you use versions that work together
 
 | Expo       | Supported `expo-share-intent` version |
 | ---------- | ------------------------------------- |
+| **SDK 58** | 9.0+                                  |
 | **SDK 57** | 8.0+                                  |
 | **SDK 56** | 7.0+                                  |
-| **SDK 55** | 6.0+                                  |
-| **SDK 54** | 5.0+                                  |
 
 <details>
 <summary>📋 Legacy versions</summary>
 
 | Expo       | Supported `expo-share-intent` version |
 | ---------- | ------------------------------------- |
+| **SDK 55** | 6.0+                                  |
+| **SDK 54** | 5.0+                                  |
 | **SDK 53** | 4.0+                                  |
 | **SDK 52** | 3.0+                                  |
 | **SDK 51** | 2.0+                                  |
@@ -60,7 +61,7 @@ yarn add expo-share-intent
 npm install expo-share-intent
 ```
 
-> More info in [#13](https://github.com/achorein/expo-share-intent/issues/13) and [FAQ](https://github.com/achorein/expo-share-intent/edit/main/README.md#config-sync-failed)
+> With Expo SDK 54 or lower (v5.x and below), a patch is also required, see [Config sync failed](#config-sync-failed)
 
 **Requirement: `expo-linking`**
 
@@ -68,26 +69,6 @@ Since Expo52, you also need to install `expo-linking` in your app :
 
 ```
 expo install expo-linking
-```
-
-**Requirement: `patch-package`**
-
-up to version 5.0 this package need a post-install script, if you are on Expo 55 (v6.0+) you don't need this anymore.
-
-- copy the [xcode patch](https://github.com/achorein/expo-share-intent/blob/main/example/basic/patches/xcode%2B3.0.1.patch) in you `patches` project directory (like example)
-- add post-install script to `package.json`
-
-```json
-  "scripts": {
-    ...
-    "postinstall": "patch-package"
-  },
-```
-
-- add `patch-package` for auto patching
-
-```bash
-yarn add patch-package
 ```
 
 **Into your `app.json`:**
@@ -200,6 +181,7 @@ Simply choose content types you need :
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | iosActivationRules            | Allow **text** sharing with `"NSExtensionActivationSupportsText": true`<br/>**Url** sharing with `"NSExtensionActivationSupportsWebURLWithMaxCount": 1` and `"NSExtensionActivationSupportsWebPageWithMaxCount": 1`<br/>**Images** sharing with `"NSExtensionActivationSupportsImageWithMaxCount": 1`<br/>**Videos** sharing with `"NSExtensionActivationSupportsMovieWithMaxCount": 1`<br/>**Files and audio** sharing with `"NSExtensionActivationSupportsFileWithMaxCount": 1`<br/>_default value_: `{ "NSExtensionActivationSupportsWebURLWithMaxCount": 1, "NSExtensionActivationSupportsWebPageWithMaxCount": 1 }"`<br/>_More info in apple developper doc [here](https://developer.apple.com/documentation/bundleresources/information_property_list/nsextension/nsextensionattributes/nsextensionactivationrule)_<br/>you can also provide a custom query (ex: `"iosActivationRules": "SUBQUERY (...)"`) |
 | iosShareExtensionName         | override `CFBundleDisplayName` the extension `info.plist`, also used as extension name for xcode target (ex: `ExpoShareIntent Example Extension`, folder: `ExpoShareIntentExampleExtension`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| iosShareExtensionDisplayName  | name displayed in the iOS share sheet (`CFBundleDisplayName`), without renaming the xcode target. Use it when `iosShareExtensionName` would conflict with your app target (ex: `My App`)<br/>_default value_: `iosShareExtensionName` if provided, otherwise `<app name> - Share Extension`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | iosAppGroupIdentifier         | custom application group identifier for `com.apple.security.application-groups` (ex: `group.custom.exposhareintent.example`) cf [#94](https://github.com/achorein/expo-share-intent/issues/94)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | iosHideView                   | make share extension transparent to eliminate modal flash (default: true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | androidIntentFilters          | **one file sharing** array of MIME types :`"text/*"` / `"image/*"` / `"video/*"` / `"*/*"`<br/>_default value_: `["text/*"]` (text and url)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -241,7 +223,32 @@ $ yarn prebuild
 TypeError: [ios.xcodeproj]: withIosXcodeprojBaseMod: Cannot read properties of null (reading 'path')
 ```
 
-This package need a post-install script, see `xcode+3.0.1.patch` file in [example/patches](https://github.com/achorein/expo-share-intent/tree/main/example/basic/patches) (more info [#31](https://github.com/achorein/expo-share-intent-demo/issues/31) and [#13](https://github.com/achorein/expo-share-intent/issues/13))
+This only concerns v5.x and below (Expo SDK 54 or lower): these versions need a patch for the `xcode` package. It is not needed anymore since v6.0. More info in [#13](https://github.com/achorein/expo-share-intent/issues/13) and [#31](https://github.com/achorein/expo-share-intent-demo/issues/31).
+
+**With yarn or npm**
+
+- copy the [xcode patch](https://github.com/achorein/expo-share-intent/blob/v5.1.1/example/basic/patches/xcode%2B3.0.1.patch) in the `patches` directory of your project
+- install `patch-package`
+- add a post-install script to your `package.json`
+
+```json
+  "scripts": {
+    ...
+    "postinstall": "patch-package"
+  },
+```
+
+**With pnpm**
+
+- run `pnpm patch xcode@3.0.1`, which prints the path of a temporary directory
+- in this directory, edit `lib/pbxProject.js`
+
+```diff
+-    if (project.pbxGroupByName(group).path)
++    if (project.pbxGroupByName(group)&&project.pbxGroupByName(group).path)
+```
+
+- run the `pnpm patch-commit` command displayed by pnpm
 
 ### Expo Go ?
 

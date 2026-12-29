@@ -15,8 +15,10 @@ jobs:
         with:
           node-version: "24.x"
           registry-url: "https://registry.npmjs.org"
+      - run: corepack enable
       - run: yarn install --immutable
       - run: yarn prepare
+      - run: yarn test:plugin
       - uses: actions/cache/save@v3
         with:
           path: |
@@ -37,6 +39,7 @@ jobs:
         with:
           node-version: "24.x"
           registry-url: "https://registry.npmjs.org"
+      - run: corepack enable
       - uses: actions/cache/restore@v3
         with:
           path: |
@@ -61,6 +64,7 @@ jobs:
         with:
           node-version: "24.x"
           registry-url: "https://registry.npmjs.org"
+      - run: corepack enable
       - uses: actions/cache/restore@v3
         with:
           path: |
@@ -85,6 +89,7 @@ jobs:
         with:
           node-version: "24.x"
           registry-url: "https://registry.npmjs.org"
+      - run: corepack enable
       - uses: actions/cache/restore@v3
         with:
           path: |

@@ -26,21 +26,23 @@ class ShareViewController: UIViewController {
   let pkpassContentType: String = "com.apple.pkpass"
   let pdfContentType: String = UTType.pdf.identifier
   let vcardContentType: String = "public.vcard"
+  private var hasStarted: Bool = false
 
   override func viewDidLoad() {
     super.viewDidLoad()
     if hideView {
       view.backgroundColor = .clear
       view.isOpaque = false
-      handleViewLoad()
     }
   }
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    if !hideView {
-      handleViewLoad()
-    }
+    // Always wait for the end of the presentation, even when the view is hidden: completing the
+    // request while the source app is still presenting the extension can leave it frozen.
+    guard !hasStarted else { return }
+    hasStarted = true
+    handleViewLoad()
   }
 
   private func handleViewLoad() {
@@ -72,7 +74,7 @@ class ShareViewController: UIViewController {
         } else if attachment.hasItemConformingToTypeIdentifier(textContentType) {
           await handleText(content: content, attachment: attachment, index: index)
         } else {
-          NSLog("[ERROR] content type not handle !\(String(describing: content))")
+          NSLog("%@", "[ERROR] content type not handle !\(String(describing: content))")
           dismissWithError(message: "content type not handle \(String(describing: content)))")
         }
       }
@@ -80,38 +82,38 @@ class ShareViewController: UIViewController {
   }
 
   private func handleVCard(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
-    Task.detached {
+    await Task.detached {
       do {
         if let url = try? await attachment.loadItem(forTypeIdentifier: self.vcardContentType) as? URL {
           // ensure a .vcf file extension so mime resolves properly
           let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".vcf")
           _ = Self.copyFile(at: url, to: tmp)
-          Task { @MainActor in
+          await Task { @MainActor in
             await self.handleFileURL(content: content, url: tmp, index: index)
-          }
+          }.value
         } else if let data = try? await attachment.loadItem(forTypeIdentifier: self.vcardContentType) as? Data {
           let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".vcf")
           try data.write(to: tmp)
-          Task { @MainActor in
+          await Task { @MainActor in
             await self.handleFileURL(content: content, url: tmp, index: index)
-          }
+          }.value
         } else {
-          NSLog("[ERROR] Cannot load vcard content !\(String(describing: content))")
+          NSLog("%@", "[ERROR] Cannot load vcard content !\(String(describing: content))")
           await self.dismissWithError(message: "Cannot load vCard content \(String(describing: content))")
         }
       } catch {
-        NSLog("[ERROR] handleVCard exception: \(error.localizedDescription)")
+        NSLog("%@", "[ERROR] handleVCard exception: \(error.localizedDescription)")
         await self.dismissWithError(message: "vCard error: \(error.localizedDescription)")
       }
-    }
+    }.value
   }
 
   private func handleText(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
-    Task.detached {
+    await Task.detached {
       if let item = try! await attachment.loadItem(forTypeIdentifier: self.textContentType)
         as? String
       {
-        Task { @MainActor in
+        await Task { @MainActor in
 
           self.sharedText.append(item)
           // If this is the last item, save sharedText in userDefaults and redirect to host app
@@ -122,19 +124,19 @@ class ShareViewController: UIViewController {
             self.redirectToHostApp(type: .text)
           }
 
-        }
+        }.value
       } else {
-        NSLog("[ERROR] Cannot load text content !\(String(describing: content))")
+        NSLog("%@", "[ERROR] Cannot load text content !\(String(describing: content))")
         await self.dismissWithError(
           message: "Cannot load text content \(String(describing: content))")
       }
-    }
+    }.value
   }
 
   private func handleUrl(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
-    Task.detached {
+    await Task.detached {
       if let item = try! await attachment.loadItem(forTypeIdentifier: self.urlContentType) as? URL {
-        Task { @MainActor in
+        await Task { @MainActor in
 
           self.sharedWebUrl.append(WebUrl(url: item.absoluteString, meta: ""))
           // If this is the last item, save sharedText in userDefaults and redirect to host app
@@ -145,29 +147,30 @@ class ShareViewController: UIViewController {
             self.redirectToHostApp(type: .weburl)
           }
 
-        }
+        }.value
       } else {
-        NSLog("[ERROR] Cannot load url content !\(String(describing: content))")
+        NSLog("%@", "[ERROR] Cannot load url content !\(String(describing: content))")
         await self.dismissWithError(
           message: "Cannot load url content \(String(describing: content))")
       }
-    }
+    }.value
   }
 
   private func handlePrepocessing(content: NSExtensionItem, attachment: NSItemProvider, index: Int)
     async
   {
-    Task.detached {
+    await Task.detached {
       if let item = try! await attachment.loadItem(
         forTypeIdentifier: self.propertyListType, options: nil)
         as? NSDictionary
       {
-        Task { @MainActor in
+        await Task { @MainActor in
 
           if let results = item[NSExtensionJavaScriptPreprocessingResultsKey]
             as? NSDictionary
           {
             NSLog(
+              "%@",
               "[DEBUG] NSExtensionJavaScriptPreprocessingResultsKey \(String(describing: results))"
             )
             self.sharedWebUrl.append(
@@ -180,69 +183,69 @@ class ShareViewController: UIViewController {
               self.redirectToHostApp(type: .weburl)
             }
           } else {
-            NSLog("[ERROR] Cannot load preprocessing results !\(String(describing: content))")
+            NSLog("%@", "[ERROR] Cannot load preprocessing results !\(String(describing: content))")
             self.dismissWithError(
               message: "Cannot load preprocessing results \(String(describing: content))")
           }
 
-        }
+        }.value
       } else {
-        NSLog("[ERROR] Cannot load preprocessing content !\(String(describing: content))")
+        NSLog("%@", "[ERROR] Cannot load preprocessing content !\(String(describing: content))")
         await self.dismissWithError(
           message: "Cannot load preprocessing content \(String(describing: content))")
       }
-    }
+    }.value
   }
 
   private func handlePkPass(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
-      Task.detached {
-          NSLog("[DEBUG] Attempting to handle pkpass file for item \(index)")
-          NSLog("[DEBUG] Available type identifiers: \(attachment.registeredTypeIdentifiers)")
+      await Task.detached {
+          NSLog("%@", "[DEBUG] Attempting to handle pkpass file for item \(index)")
+          NSLog("%@", "[DEBUG] Available type identifiers: \(attachment.registeredTypeIdentifiers)")
   
           do {
               if let url = try await attachment.loadItem(forTypeIdentifier: self.pkpassContentType) as? URL {
-                  NSLog("[DEBUG] Successfully loaded pkpass as URL: \(url.absoluteString)")
-                  NSLog("[DEBUG] URL path: \(url.path), isFileURL: \(url.isFileURL)")
+                  NSLog("%@", "[DEBUG] Successfully loaded pkpass as URL: \(url.absoluteString)")
+                  NSLog("%@", "[DEBUG] URL path: \(url.path), isFileURL: \(url.isFileURL)")
                   await self.handleFileURL(content: content, url: url, index: index)
   
               } else if let data = try await attachment.loadItem(forTypeIdentifier: self.pkpassContentType) as? Data {
-                  NSLog("[DEBUG] Successfully loaded pkpass as Data, size: \(data.count) bytes")
+                  NSLog("%@", "[DEBUG] Successfully loaded pkpass as Data, size: \(data.count) bytes")
                   let tempFileName = UUID().uuidString + ".pkpass"
                   let tempFileURL = FileManager.default.temporaryDirectory.appendingPathComponent(tempFileName)
   
                   // Writing data to a file is I/O, keep it off the main thread.
                   try data.write(to: tempFileURL)
-                  NSLog("[DEBUG] Saved pkpass data to temporary file: \(tempFileURL.path)")
+                  NSLog("%@", "[DEBUG] Saved pkpass data to temporary file: \(tempFileURL.path)")
   
                   // Handle the newly created temporary file URL.
                   await self.handleFileURL(content: content, url: tempFileURL, index: index)
   
               } else {
                   // If it's neither URL nor Data, it's unexpected for pkpassContentType.
-                  NSLog("[ERROR] Cannot load pkpass content: Item was neither URL nor Data for type \(self.pkpassContentType). Attachment: \(attachment)")
+                  NSLog("%@", "[ERROR] Cannot load pkpass content: Item was neither URL nor Data for type \(self.pkpassContentType). Attachment: \(attachment)")
                   // Ensure dismissWithError runs on the main thread if it interacts with UI
-                  Task { @MainActor in
+                  await Task { @MainActor in
                       self.dismissWithError(message: "Cannot load pkpass content (unexpected data type).")
-                  }
+                  }.value
               }
           } catch {
               // Catch errors from loadItem or data.write
-              NSLog("[ERROR] Exception when handling pkpass: \(error.localizedDescription)")
+              NSLog("%@", "[ERROR] Exception when handling pkpass: \(error.localizedDescription)")
               // Ensure dismissWithError runs on the main thread if it interacts with UI
-              Task { @MainActor in
+              await Task { @MainActor in
                   self.dismissWithError(message: "Error processing pkpass: \(error.localizedDescription)")
-              }
+              }.value
           }
-      }
+      }.value
   }
 
 
   private func handleImages(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
-    Task.detached {
+    await Task.detached {
       do {
         let item = try await attachment.loadItem(forTypeIdentifier: self.imageContentType)
         
-        Task { @MainActor in
+        await Task { @MainActor in
           var url: URL? = nil
           
           if let dataURL = item as? URL {
@@ -250,20 +253,20 @@ class ShareViewController: UIViewController {
           } else if let imageData = item as? UIImage {
             url = self.saveScreenshot(imageData)
             if url == nil {
-              NSLog("[ERROR] handleImages: saveScreenshot returned nil")
+              NSLog("%@", "[ERROR] handleImages: saveScreenshot returned nil")
             }
           } else if let data = item as? Data {
             if let image = UIImage(data: data) {
               url = self.saveScreenshot(image)
             } else {
-              NSLog("[ERROR] handleImages: Failed to create UIImage from Data")
+              NSLog("%@", "[ERROR] handleImages: Failed to create UIImage from Data")
             }
           } else {
-            NSLog("[ERROR] handleImages: Item is unexpected type: \(type(of: item))")
+            NSLog("%@", "[ERROR] handleImages: Item is unexpected type: \(type(of: item))")
           }
 
           guard let safeURL = url else {
-            NSLog("[ERROR] handleImages: Failed to get URL for image item")
+            NSLog("%@", "[ERROR] handleImages: Failed to get URL for image item")
             self.dismissWithError(message: "Failed to process image")
             return
           }
@@ -318,12 +321,12 @@ class ShareViewController: UIViewController {
             userDefaults?.synchronize()
             self.redirectToHostApp(type: .media)
           }
-        }
+        }.value
       } catch {
-        NSLog("[ERROR] handleImages: Exception loading image item: \(error)")
+        NSLog("%@", "[ERROR] handleImages: Exception loading image item: \(error)")
         await self.dismissWithError(message: "Cannot load image content: \(error.localizedDescription)")
       }
-    }
+    }.value
   }
 
   private func documentDirectoryPath() -> URL? {
@@ -362,18 +365,18 @@ class ShareViewController: UIViewController {
       
       return screenshotPath
     } catch {
-      NSLog("[ERROR] saveScreenshot: Failed to write screenshot: \(error)")
-      NSLog("[ERROR] saveScreenshot: Error details: \(error.localizedDescription)")
+      NSLog("%@", "[ERROR] saveScreenshot: Failed to write screenshot: \(error)")
+      NSLog("%@", "[ERROR] saveScreenshot: Error details: \(error.localizedDescription)")
       return nil
     }
   }
 
   private func handleVideos(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async
   {
-    Task.detached {
+    await Task.detached {
       if let url = try? await attachment.loadItem(forTypeIdentifier: self.videoContentType) as? URL
       {
-        Task { @MainActor in
+        await Task { @MainActor in
 
           // Always copy
           let fileName = self.getFileName(from: url, type: .video)
@@ -404,45 +407,45 @@ class ShareViewController: UIViewController {
             self.redirectToHostApp(type: .media)
           }
 
-        }
+        }.value
       } else {
-        NSLog("[ERROR] Cannot load video content !\(String(describing: content))")
+        NSLog("%@", "[ERROR] Cannot load video content !\(String(describing: content))")
         await self.dismissWithError(
           message: "Cannot load video content \(String(describing: content))")
       }
-    }
+    }.value
   }
 
   private func handlePdf(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
-    Task.detached {
+    await Task.detached {
       if let url = try? await attachment.loadItem(forTypeIdentifier: self.pdfContentType) as? URL {
-        Task { @MainActor in
+        await Task { @MainActor in
 
           await self.handleFileURL(content: content, url: url, index: index)
 
-        }
+        }.value
       } else {
-        NSLog("[ERROR] Cannot load pdf content !\(String(describing: content))")
+        NSLog("%@", "[ERROR] Cannot load pdf content !\(String(describing: content))")
         await self.dismissWithError(
           message: "Cannot load pdf content \(String(describing: content))")
       }
-    }
+    }.value
   }
 
   private func handleFiles(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
-    Task.detached {
+    await Task.detached {
       if let url = try? await attachment.loadItem(forTypeIdentifier: self.fileURLType) as? URL {
-        Task { @MainActor in
+        await Task { @MainActor in
 
           await self.handleFileURL(content: content, url: url, index: index)
 
-        }
+        }.value
       } else {
-        NSLog("[ERROR] Cannot load file content !\(String(describing: content))")
+        NSLog("%@", "[ERROR] Cannot load file content !\(String(describing: content))")
         await self.dismissWithError(
           message: "Cannot load file content \(String(describing: content))")
       }
-    }
+    }.value
   }
 
   private func handleFileURL(content: NSExtensionItem, url: URL, index: Int) async {
@@ -475,7 +478,7 @@ class ShareViewController: UIViewController {
 
   private func dismissWithError(message: String? = nil) {
     DispatchQueue.main.async {
-      NSLog("[ERROR] Error loading application ! \(message!)")
+      NSLog("%@", "[ERROR] Error loading application ! \(message!)")
       let alert = UIAlertController(
         title: "Error", message: "Error loading application: \(message!)", preferredStyle: .alert)
 
@@ -499,7 +502,7 @@ class ShareViewController: UIViewController {
         if application.canOpenURL(url) {
           application.open(url)
         } else {
-          NSLog("redirectToHostApp canOpenURL KO: \(shareProtocol)")
+          NSLog("%@", "redirectToHostApp canOpenURL KO: \(shareProtocol)")
           self.dismissWithError(
             message: "Application not found, invalid url scheme \(shareProtocol)")
           return
@@ -550,7 +553,7 @@ class ShareViewController: UIViewController {
       let resources = try url.resourceValues(forKeys: [.fileSizeKey])
       return resources.fileSize
     } catch {
-      NSLog("Error: \(error)")
+      NSLog("%@", "Error: \(error)")
       return nil
     }
   }
@@ -562,7 +565,7 @@ class ShareViewController: UIViewController {
       }
       try FileManager.default.copyItem(at: srcURL, to: dstURL)
     } catch (let error) {
-      NSLog("Cannot copy item at \(srcURL) to \(dstURL): \(error)")
+      NSLog("%@", "Cannot copy item at \(srcURL) to \(dstURL): \(error)")
       return false
     }
     return true
