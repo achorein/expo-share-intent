@@ -173,58 +173,44 @@ class ExpoShareIntentModule : Module() {
                 activity.finish()
                 return
             }
-            if (intent.type!!.startsWith("text/plain")) {
-                // text / urls
-                if (intent.action == Intent.ACTION_SEND) {
-                    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
-                    val streamUri = intent.parcelable<Uri>(Intent.EXTRA_STREAM)
-                    // A .txt file has a stream and no text: keep the text when both are present
-                    if (text.isNullOrBlank() && streamUri != null) {
-                        notifyShareIntent(mapOf("files" to arrayOf(getFileInfo(streamUri)), "type" to "file"))
-                    } else {
-                        notifyShareIntent(mapOf(
-                            "text" to text,
-                            "type" to "text",
-                            "meta" to mapOf(
-                                // Browsers (Chrome, Firefox) send the page title in
-                                // EXTRA_SUBJECT rather than EXTRA_TITLE.
-                                "title" to (intent.getCharSequenceExtra(Intent.EXTRA_TITLE)
-                                    ?: intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT))?.toString(),
-                            )
-                        ))
-                    }
-                } else if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-                    val uris = intent.parcelableArrayList<Uri>(Intent.EXTRA_STREAM)
-                    if (uris != null) {
-                        notifyShareIntent(mapOf("files" to uris.map { getFileInfo(it) }, "type" to "file"))
-                    } else {
-                        notifyError("empty uris array for text file sharing: " + intent.action)
-                    }
-                } else if (intent.action == Intent.ACTION_VIEW) {
-                    notifyShareIntent(mapOf( "text" to intent.dataString, "type" to "text"))
-                } else {
-                    notifyError("Invalid action for text sharing: " + intent.action)
-                }
-            } else {
-                // files / medias
-                if (intent.action == Intent.ACTION_SEND) {
-                    val uri = intent.parcelable<Uri>(Intent.EXTRA_STREAM);
-                    if (uri != null) {
-                        notifyShareIntent(mapOf( "files" to arrayOf(getFileInfo(uri)), "type" to "file"))
-                    } else {
-                        notifyError("empty uri for file sharing: " + intent.action)
-                    }
-                } else if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-                    val uris = intent.parcelableArrayList<Uri>(Intent.EXTRA_STREAM)
-                    if (uris != null) {
-                        notifyShareIntent(mapOf( "files" to uris.map { getFileInfo(it) }, "type" to "file"))
-                    } else {
-                        notifyError("empty uris array for file sharing: " + intent.action)
-                    }
-                } else {
-                    notifyError("Invalid action for file sharing: " + intent.action)
+            if (intent.action == Intent.ACTION_VIEW && intent.type!!.startsWith("text/plain")) {
+                notifyShareIntent(mapOf( "text" to intent.dataString, "type" to "text"))
+                return
+            }
+            val uris: List<Uri> = when (intent.action) {
+                Intent.ACTION_SEND -> listOfNotNull(intent.parcelable<Uri>(Intent.EXTRA_STREAM))
+                Intent.ACTION_SEND_MULTIPLE -> intent.parcelableArrayList<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                else -> {
+                    notifyError("Invalid action for sharing: " + intent.action)
+                    return
                 }
             }
+            val text = getSharedText(intent)
+            if (uris.isEmpty() && text == null) {
+                notifyError("No content found for sharing: " + intent.action)
+                return
+            }
+            // files and text can be shared together (ex: a photo with a caption or a link)
+            notifyShareIntent(mapOf(
+                "files" to if (uris.isEmpty()) null else uris.map { getFileInfo(it) },
+                "text" to text,
+                "type" to if (uris.isEmpty()) "text" else "file",
+                "meta" to mapOf(
+                    // Browsers (Chrome, Firefox) send the page title in
+                    // EXTRA_SUBJECT rather than EXTRA_TITLE.
+                    "title" to (intent.getCharSequenceExtra(Intent.EXTRA_TITLE)
+                        ?: intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT))?.toString(),
+                )
+            ))
+        }
+
+        /*
+         * EXTRA_TEXT can be a list when several items are shared (ACTION_SEND_MULTIPLE)
+         */
+        private fun getSharedText(intent: Intent): String? {
+            val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
+                ?: intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT)?.joinToString("\n")
+            return text?.toString()?.takeIf { it.isNotBlank() }
         }
 
         /*

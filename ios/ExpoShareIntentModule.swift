@@ -58,82 +58,28 @@ public class ExpoShareIntentModule: Module {
         NSLog("%@", "HandleUrl \(String(describing: url)) \(String(describing: appGroupIdentifier))")
         if let url = url {
             let userDefaults = UserDefaults(suiteName: appGroupIdentifier)
-            if url.fragment == "media" {
+            if let type = url.fragment, ["media", "file", "weburl", "text"].contains(type) {
                 if let key = url.host?.components(separatedBy: "=").last {
-                    if let json = userDefaults?.object(forKey: key) as? Data,
-                        let sharedArray = decodeMedia(data: json)
+                    if let data = userDefaults?.object(forKey: key) as? Data,
+                        let content = decodeContent(data: data)
                     {
-                        let sharedMediaFiles: [SharedMediaFile] = sharedArray.compactMap {
-                            if let path = getAbsolutePath(for: $0.path) {
-                                if $0.type == .video && $0.thumbnail != nil {
-                                    let thumbnail = getAbsolutePath(for: $0.thumbnail!)
-                                    return SharedMediaFile.init(
-                                        path: path, thumbnail: thumbnail, fileName: $0.fileName,
-                                        fileSize: $0.fileSize, width: $0.width, height: $0.height,
-                                        duration: $0.duration, mimeType: $0.mimeType, type: $0.type)
-                                } else if $0.type == .video && $0.thumbnail == nil {
-                                    return SharedMediaFile.init(
-                                        path: path, thumbnail: nil, fileName: $0.fileName,
-                                        fileSize: $0.fileSize, width: $0.width, height: $0.height,
-                                        duration: $0.duration, mimeType: $0.mimeType, type: $0.type)
-                                }
-                                return SharedMediaFile.init(
-                                    path: path, thumbnail: nil, fileName: $0.fileName,
-                                    fileSize: $0.fileSize, width: $0.width, height: $0.height,
-                                    duration: $0.duration, mimeType: $0.mimeType, type: $0.type)
+                        let files: [SharedMediaFile] = content.files.compactMap {
+                            (file: SharedMediaFile) -> SharedMediaFile? in
+                            guard let path = getAbsolutePath(for: file.path) else { return nil }
+                            file.path = path
+                            if let thumbnail = file.thumbnail {
+                                file.thumbnail = getAbsolutePath(for: thumbnail)
                             }
-                            return nil
+                            return file
                         }
-                        guard let json = toJson(data: sharedMediaFiles) else { return "[]" }
-                        return "{ \"files\": \(json), \"type\": \"\(url.fragment!)\" }"
-                    } else {
-                        return "empty"
-                    }
-                }
-            } else if url.fragment == "file" {
-                if let key = url.host?.components(separatedBy: "=").last {
-                    if let json = userDefaults?.object(forKey: key) as? Data,
-                        let sharedArray = decodeMedia(data: json)
-                    {
-                        let sharedMediaFiles: [SharedMediaFile] = sharedArray.compactMap {
-                            if let path = getAbsolutePath(for: $0.path) {
-                                return SharedMediaFile.init(
-                                    path: path, thumbnail: nil, fileName: $0.fileName,
-                                    fileSize: $0.fileSize, width: nil, height: nil, duration: nil,
-                                    mimeType: $0.mimeType, type: $0.type)
-                            }
-                            return nil
-                        }
-                        guard let json = toJson(data: sharedMediaFiles) else { return "[]" }
-                        return "{ \"files\": \(json), \"type\": \"\(url.fragment!)\" }"
-                    } else {
-                        return "empty"
-                    }
-                }
-            } else if url.fragment == "weburl" {
-                if let key = url.host?.components(separatedBy: "=").last {
-                    if let json = userDefaults?.object(forKey: key) as? Data,
-                        let sharedArray = decodeWebUrl(data: json)
-                    {
-                        let sharedWebUrls: [WebUrl] = sharedArray.compactMap {
-                            return WebUrl.init(url: $0.url, meta: $0.meta)
-                        }
-                        guard let json = toJson(data: sharedWebUrls) else { return "[]" }
-                        return "{ \"weburls\": \(json), \"type\": \"\(url.fragment!)\" }"
-                    } else {
-                        return "empty"
-                    }
-                }
-            } else if url.fragment == "text" {
-                if let key = url.host?.components(separatedBy: "=").last {
-                    if let sharedArray = userDefaults?.object(forKey: key) as? [String] {
-                        latestText = sharedArray.joined(separator: ",")
-                        let optionalString = latestText
-                        if let unwrapped = optionalString {
-                            return try? ShareIntentText(text: unwrapped, type: url.fragment!)
-                                .toJSON()
-                        }
-                        return latestText!
+                        // Several contents can be shared together (ex: a photo with a caption or a link)
+                        return try? ShareIntentContent(
+                            files: files.isEmpty ? nil : files,
+                            weburls: content.weburls.isEmpty ? nil : content.weburls,
+                            text: content.texts.isEmpty
+                                ? nil : content.texts.joined(separator: ","),
+                            type: type
+                        ).toJSON()
                     } else {
                         return "empty"
                     }
@@ -215,31 +161,23 @@ public class ExpoShareIntentModule: Module {
         return url
     }
 
-    // Every share type is stored under the same key, so the payload may not match the type of the url
-    // (e.g. a previous `#media` url read after a link was shared): return nil instead of crashing.
-    private func decodeMedia(data: Data) -> [SharedMediaFile]? {
-        return try? JSONDecoder().decode([SharedMediaFile].self, from: data)
-    }
-    private func decodeWebUrl(data: Data) -> [WebUrl]? {
-        return try? JSONDecoder().decode([WebUrl].self, from: data)
+    // Return nil instead of crashing when the payload was not saved by the current share extension
+    private func decodeContent(data: Data) -> SharedContent? {
+        return try? JSONDecoder().decode(SharedContent.self, from: data)
     }
 
-    private func toJson(data: [SharedMediaFile]?) -> String? {
-        if data == nil {
-            return nil
-        }
-        let encodedData = try? JSONEncoder().encode(data)
-        let json = String(data: encodedData!, encoding: .utf8)!
-        return json
+    // Payload saved by ShareExtensionViewController.swift, keep both in sync
+    struct SharedContent: Codable {
+        var files: [SharedMediaFile]
+        var weburls: [WebUrl]
+        var texts: [String]
     }
-    
-    private func toJson(data: [WebUrl]?) -> String? {
-        if data == nil {
-            return nil
-        }
-        let encodedData = try? JSONEncoder().encode(data)
-        let json = String(data: encodedData!, encoding: .utf8)!
-        return json
+
+    struct ShareIntentContent: Codable {
+        let files: [SharedMediaFile]?
+        let weburls: [WebUrl]?
+        let text: String?
+        let type: String  // media / file / weburl / text
     }
 
     struct ShareIntentText: Codable {
