@@ -1,6 +1,6 @@
 {
   "name": "expo-share-intent",
-  "version": "8.0.1",
+  "version": "9.1.0",
   "description": "use native share intent for ios and android with expo",
   "homepage": "https://github.com/achorein/expo-share-intent/",
   "repository": {
@@ -34,6 +34,7 @@
   "publishConfig": {
     "registry": "https://registry.npmjs.org/"
   },
+  "packageManager": "yarn@4.16.0",
   "main": "build/index.js",
   "types": "build/index.d.ts",
   "files": [
@@ -56,14 +57,15 @@
     "clean": "expo-module clean && rm -fr plugin/build",
     "lint": "expo-module lint",
     "test": "expo-module test",
+    "test:plugin": "yarn build:plugin && node --test plugin/__tests__/*.js",
     "prepare": "chmod +x node_modules/expo-module-scripts/bin/* && expo-module configure && yarn build:all",
     "prepublishOnly": "expo-module prepublishOnly",
     "expo-module": "expo-module"
   },
   "dependencies": {
-    "@expo/config-plugins": "~57.0.2",
-    "expo-constants": "~57.0.3",
-    "expo-linking": "~57.0.1"
+    "@expo/config-plugins": "~58.0.9",
+    "expo-constants": "~58.0.12",
+    "expo-linking": "~58.0.13"
   },
   "resolutions": {
     "string-width": "^4",
@@ -71,9 +73,9 @@
     "wrap-ansi": "^7"
   },
   "peerDependencies": {
-    "expo": "^57",
-    "expo-constants": ">=57.0.3",
-    "expo-linking": ">=57.0.1",
+    "expo": "^58",
+    "expo-constants": ">=58.0.12",
+    "expo-linking": ">=58.0.13",
     "react": "*",
     "react-native": "*"
   },
@@ -81,12 +83,12 @@
     "@release-it/conventional-changelog": "^11.0.0",
     "@types/node": "^24.0.0",
     "@types/react": "~19.2.10",
-    "@types/react-native": "^0.73.0",
     "dotenv-cli": "^7.4.2",
     "eslint": "^8.57.1",
     "expo-module-scripts": "^56.0.3",
-    "expo-modules-core": "^57.0.2",
+    "expo-modules-core": "^58.0.19",
     "prettier": "^3.2.5",
+    "react-native": "0.88.2",
     "release-it": "^20.0.1",
     "typescript": "~6.0.3"
   }
