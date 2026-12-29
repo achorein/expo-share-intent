@@ -58,6 +58,7 @@
     "lint": "expo-module lint",
     "test": "expo-module test",
     "test:plugin": "yarn build:plugin && node --test plugin/__tests__/*.js",
+    "test:share:android": "bash scripts/test-share-android.sh",
     "prepare": "chmod +x node_modules/expo-module-scripts/bin/* && expo-module configure && yarn build:all",
     "prepublishOnly": "expo-module prepublishOnly",
     "expo-module": "expo-module"

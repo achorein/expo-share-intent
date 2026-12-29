@@ -44,6 +44,17 @@ To run the example app on Android:
 yarn android
 ```
 
+With the example app open on an Android device or emulator, you can send it every type of share with adb. Run this from the root of the repository, it works with all the examples:
+
+```sh
+yarn test:share:android            # all the tests, one by one
+yarn test:share:android --list     # list the tests
+yarn test:share:android url empty  # only some tests
+yarn test:share:android --files    # add real files on the device, for the manual tests
+```
+
+The type received is checked in the logs, check the content on the screen.
+
 To run the example app on iOS:
 
 ```sh
