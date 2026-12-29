@@ -56,7 +56,9 @@ interface BaseShareIntent {
  * Shared intent to represent both platforms.
  */
 export type ShareIntent = BaseShareIntent & {
+  /** Can be shared with a text and/or a web url (ex: a photo with a caption) */
   files: ShareIntentFile[] | null;
+  /** Always `media` or `file` when there is at least one file */
   type: "media" | "file" | "text" | "weburl" | null;
   webUrl: string | null;
 };
@@ -65,7 +67,7 @@ export type ShareIntent = BaseShareIntent & {
  * Shared intent type for Android.
  */
 export interface AndroidShareIntent extends BaseShareIntent {
-  files?: AndroidShareIntentFile[];
+  files?: AndroidShareIntentFile[] | null;
   type: "file" | "text";
 }
 

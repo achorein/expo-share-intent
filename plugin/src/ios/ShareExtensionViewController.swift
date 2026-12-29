@@ -27,6 +27,8 @@ class ShareViewController: UIViewController {
   let pdfContentType: String = UTType.pdf.identifier
   let vcardContentType: String = "public.vcard"
   private var hasStarted: Bool = false
+  // Last attachment that could not be loaded, only displayed when there is nothing to share
+  private var errorMessage: String? = nil
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -54,34 +56,62 @@ class ShareViewController: UIViewController {
         dismissWithError(message: "No content found")
         return
       }
-      for (index, attachment) in (attachments).enumerated() {
+      for attachment in attachments {
         if attachment.hasItemConformingToTypeIdentifier(imageContentType) {
-          await handleImages(content: content, attachment: attachment, index: index)
+          await handleImages(content: content, attachment: attachment)
         } else if attachment.hasItemConformingToTypeIdentifier(videoContentType) {
-          await handleVideos(content: content, attachment: attachment, index: index)
+          await handleVideos(content: content, attachment: attachment)
         } else if attachment.hasItemConformingToTypeIdentifier(vcardContentType) {
-          await handleVCard(content: content, attachment: attachment, index: index) 
+          await handleVCard(content: content, attachment: attachment) 
         } else if attachment.hasItemConformingToTypeIdentifier(fileURLType) {
-          await handleFiles(content: content, attachment: attachment, index: index)
+          await handleFiles(content: content, attachment: attachment)
         } else if attachment.hasItemConformingToTypeIdentifier(pkpassContentType) {
-          await handlePkPass(content: content, attachment: attachment, index: index)
+          await handlePkPass(content: content, attachment: attachment)
         } else if attachment.hasItemConformingToTypeIdentifier(pdfContentType) {
-          await handlePdf(content: content, attachment: attachment, index: index)
+          await handlePdf(content: content, attachment: attachment)
         } else if attachment.hasItemConformingToTypeIdentifier(propertyListType) {
-          await handlePrepocessing(content: content, attachment: attachment, index: index)
+          await handlePrepocessing(content: content, attachment: attachment)
         } else if attachment.hasItemConformingToTypeIdentifier(urlContentType) {
-          await handleUrl(content: content, attachment: attachment, index: index)
+          await handleUrl(content: content, attachment: attachment)
         } else if attachment.hasItemConformingToTypeIdentifier(textContentType) {
-          await handleText(content: content, attachment: attachment, index: index)
+          await handleText(content: content, attachment: attachment)
         } else {
+          // Skip it: the other attachments can still be shared (ex: Apple Maps adds its own type)
           NSLog("%@", "[ERROR] content type not handle !\(String(describing: content))")
-          dismissWithError(message: "content type not handle \(String(describing: content)))")
+          attachmentFailed(message: "content type not handle \(String(describing: content)))")
         }
       }
+      saveAndRedirect()
     }
   }
 
-  private func handleVCard(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
+  private func attachmentFailed(message: String) {
+    errorMessage = message
+  }
+
+  // Every attachment has been handled: save all the content at once, then open the host app
+  private func saveAndRedirect() {
+    if sharedMedia.isEmpty && sharedWebUrl.isEmpty && sharedText.isEmpty {
+      dismissWithError(message: errorMessage ?? "No content found")
+      return
+    }
+    let content = SharedContent(files: sharedMedia, weburls: sharedWebUrl, texts: sharedText)
+    let data = try? JSONEncoder().encode(content)
+    let userDefaults = UserDefaults(suiteName: hostAppGroupIdentifier)
+    userDefaults?.set(data, forKey: sharedKey)
+    userDefaults?.synchronize()
+
+    if !sharedMedia.isEmpty {
+      let hasFile = sharedMedia.contains { $0.type == .file }
+      redirectToHostApp(type: hasFile ? .file : .media)
+    } else if !sharedWebUrl.isEmpty {
+      redirectToHostApp(type: .weburl)
+    } else {
+      redirectToHostApp(type: .text)
+    }
+  }
+
+  private func handleVCard(content: NSExtensionItem, attachment: NSItemProvider) async {
     await Task.detached {
       do {
         if let url = try? await attachment.loadItem(forTypeIdentifier: self.vcardContentType) as? URL {
@@ -89,78 +119,62 @@ class ShareViewController: UIViewController {
           let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".vcf")
           _ = Self.copyFile(at: url, to: tmp)
           await Task { @MainActor in
-            await self.handleFileURL(content: content, url: tmp, index: index)
+            await self.handleFileURL(content: content, url: tmp)
           }.value
         } else if let data = try? await attachment.loadItem(forTypeIdentifier: self.vcardContentType) as? Data {
           let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".vcf")
           try data.write(to: tmp)
           await Task { @MainActor in
-            await self.handleFileURL(content: content, url: tmp, index: index)
+            await self.handleFileURL(content: content, url: tmp)
           }.value
         } else {
           NSLog("%@", "[ERROR] Cannot load vcard content !\(String(describing: content))")
-          await self.dismissWithError(message: "Cannot load vCard content \(String(describing: content))")
+          await self.attachmentFailed(message: "Cannot load vCard content \(String(describing: content))")
         }
       } catch {
         NSLog("%@", "[ERROR] handleVCard exception: \(error.localizedDescription)")
-        await self.dismissWithError(message: "vCard error: \(error.localizedDescription)")
+        await self.attachmentFailed(message: "vCard error: \(error.localizedDescription)")
       }
     }.value
   }
 
-  private func handleText(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
+  private func handleText(content: NSExtensionItem, attachment: NSItemProvider) async {
     await Task.detached {
-      if let item = try! await attachment.loadItem(forTypeIdentifier: self.textContentType)
+      if let item = try? await attachment.loadItem(forTypeIdentifier: self.textContentType)
         as? String
       {
         await Task { @MainActor in
 
           self.sharedText.append(item)
-          // If this is the last item, save sharedText in userDefaults and redirect to host app
-          if index == (content.attachments?.count)! - 1 {
-            let userDefaults = UserDefaults(suiteName: self.hostAppGroupIdentifier)
-            userDefaults?.set(self.sharedText, forKey: self.sharedKey)
-            userDefaults?.synchronize()
-            self.redirectToHostApp(type: .text)
-          }
-
         }.value
       } else {
         NSLog("%@", "[ERROR] Cannot load text content !\(String(describing: content))")
-        await self.dismissWithError(
+        await self.attachmentFailed(
           message: "Cannot load text content \(String(describing: content))")
       }
     }.value
   }
 
-  private func handleUrl(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
+  private func handleUrl(content: NSExtensionItem, attachment: NSItemProvider) async {
     await Task.detached {
-      if let item = try! await attachment.loadItem(forTypeIdentifier: self.urlContentType) as? URL {
+      if let item = try? await attachment.loadItem(forTypeIdentifier: self.urlContentType) as? URL {
         await Task { @MainActor in
 
           self.sharedWebUrl.append(WebUrl(url: item.absoluteString, meta: ""))
-          // If this is the last item, save sharedText in userDefaults and redirect to host app
-          if index == (content.attachments?.count)! - 1 {
-            let userDefaults = UserDefaults(suiteName: self.hostAppGroupIdentifier)
-            userDefaults?.set(self.toData(data: self.sharedWebUrl), forKey: self.sharedKey)
-            userDefaults?.synchronize()
-            self.redirectToHostApp(type: .weburl)
-          }
-
         }.value
       } else {
         NSLog("%@", "[ERROR] Cannot load url content !\(String(describing: content))")
-        await self.dismissWithError(
+        await self.attachmentFailed(
           message: "Cannot load url content \(String(describing: content))")
       }
     }.value
   }
 
-  private func handlePrepocessing(content: NSExtensionItem, attachment: NSItemProvider, index: Int)
+  private func handlePrepocessing(content: NSExtensionItem, attachment: NSItemProvider)
     async
   {
     await Task.detached {
-      if let item = try! await attachment.loadItem(
+      if let item = try? await attachment.loadItem(
         forTypeIdentifier: self.propertyListType, options: nil)
         as? NSDictionary
       {
@@ -175,38 +189,30 @@ class ShareViewController: UIViewController {
             )
             self.sharedWebUrl.append(
               WebUrl(url: results["baseURI"] as! String, meta: results["meta"] as! String))
-            // If this is the last item, save sharedText in userDefaults and redirect to host app
-            if index == (content.attachments?.count)! - 1 {
-              let userDefaults = UserDefaults(suiteName: self.hostAppGroupIdentifier)
-              userDefaults?.set(self.toData(data: self.sharedWebUrl), forKey: self.sharedKey)
-              userDefaults?.synchronize()
-              self.redirectToHostApp(type: .weburl)
-            }
           } else {
             NSLog("%@", "[ERROR] Cannot load preprocessing results !\(String(describing: content))")
-            self.dismissWithError(
+            self.attachmentFailed(
               message: "Cannot load preprocessing results \(String(describing: content))")
           }
-
         }.value
       } else {
         NSLog("%@", "[ERROR] Cannot load preprocessing content !\(String(describing: content))")
-        await self.dismissWithError(
+        await self.attachmentFailed(
           message: "Cannot load preprocessing content \(String(describing: content))")
       }
     }.value
   }
 
-  private func handlePkPass(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
+  private func handlePkPass(content: NSExtensionItem, attachment: NSItemProvider) async {
       await Task.detached {
-          NSLog("%@", "[DEBUG] Attempting to handle pkpass file for item \(index)")
+          NSLog("%@", "[DEBUG] Attempting to handle pkpass file")
           NSLog("%@", "[DEBUG] Available type identifiers: \(attachment.registeredTypeIdentifiers)")
   
           do {
               if let url = try await attachment.loadItem(forTypeIdentifier: self.pkpassContentType) as? URL {
                   NSLog("%@", "[DEBUG] Successfully loaded pkpass as URL: \(url.absoluteString)")
                   NSLog("%@", "[DEBUG] URL path: \(url.path), isFileURL: \(url.isFileURL)")
-                  await self.handleFileURL(content: content, url: url, index: index)
+                  await self.handleFileURL(content: content, url: url)
   
               } else if let data = try await attachment.loadItem(forTypeIdentifier: self.pkpassContentType) as? Data {
                   NSLog("%@", "[DEBUG] Successfully loaded pkpass as Data, size: \(data.count) bytes")
@@ -218,29 +224,29 @@ class ShareViewController: UIViewController {
                   NSLog("%@", "[DEBUG] Saved pkpass data to temporary file: \(tempFileURL.path)")
   
                   // Handle the newly created temporary file URL.
-                  await self.handleFileURL(content: content, url: tempFileURL, index: index)
+                  await self.handleFileURL(content: content, url: tempFileURL)
   
               } else {
                   // If it's neither URL nor Data, it's unexpected for pkpassContentType.
                   NSLog("%@", "[ERROR] Cannot load pkpass content: Item was neither URL nor Data for type \(self.pkpassContentType). Attachment: \(attachment)")
-                  // Ensure dismissWithError runs on the main thread if it interacts with UI
+                  // errorMessage must be updated on the main thread
                   await Task { @MainActor in
-                      self.dismissWithError(message: "Cannot load pkpass content (unexpected data type).")
+                      self.attachmentFailed(message: "Cannot load pkpass content (unexpected data type).")
                   }.value
               }
           } catch {
               // Catch errors from loadItem or data.write
               NSLog("%@", "[ERROR] Exception when handling pkpass: \(error.localizedDescription)")
-              // Ensure dismissWithError runs on the main thread if it interacts with UI
+              // errorMessage must be updated on the main thread
               await Task { @MainActor in
-                  self.dismissWithError(message: "Error processing pkpass: \(error.localizedDescription)")
+                  self.attachmentFailed(message: "Error processing pkpass: \(error.localizedDescription)")
               }.value
           }
       }.value
   }
 
 
-  private func handleImages(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
+  private func handleImages(content: NSExtensionItem, attachment: NSItemProvider) async {
     await Task.detached {
       do {
         let item = try await attachment.loadItem(forTypeIdentifier: self.imageContentType)
@@ -267,7 +273,7 @@ class ShareViewController: UIViewController {
 
           guard let safeURL = url else {
             NSLog("%@", "[ERROR] handleImages: Failed to get URL for image item")
-            self.dismissWithError(message: "Failed to process image")
+            self.attachmentFailed(message: "Failed to process image")
             return
           }
 
@@ -313,18 +319,10 @@ class ShareViewController: UIViewController {
                 fileSize: fileSize, width: pixelWidth, height: pixelHeight, duration: nil,
                 mimeType: mimeType, type: .image))
           }
-
-          // If this is the last item, save imagesData in userDefaults and redirect to host app
-          if index == (content.attachments?.count)! - 1 {
-            let userDefaults = UserDefaults(suiteName: self.hostAppGroupIdentifier)
-            userDefaults?.set(self.toData(data: self.sharedMedia), forKey: self.sharedKey)
-            userDefaults?.synchronize()
-            self.redirectToHostApp(type: .media)
-          }
         }.value
       } catch {
         NSLog("%@", "[ERROR] handleImages: Exception loading image item: \(error)")
-        await self.dismissWithError(message: "Cannot load image content: \(error.localizedDescription)")
+        await self.attachmentFailed(message: "Cannot load image content: \(error.localizedDescription)")
       }
     }.value
   }
@@ -371,7 +369,7 @@ class ShareViewController: UIViewController {
     }
   }
 
-  private func handleVideos(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async
+  private func handleVideos(content: NSExtensionItem, attachment: NSItemProvider) async
   {
     await Task.detached {
       if let url = try? await attachment.loadItem(forTypeIdentifier: self.videoContentType) as? URL
@@ -398,57 +396,46 @@ class ShareViewController: UIViewController {
             }
             self.sharedMedia.append(sharedFile)
           }
-
-          // If this is the last item, save imagesData in userDefaults and redirect to host app
-          if index == (content.attachments?.count)! - 1 {
-            let userDefaults = UserDefaults(suiteName: self.hostAppGroupIdentifier)
-            userDefaults?.set(self.toData(data: self.sharedMedia), forKey: self.sharedKey)
-            userDefaults?.synchronize()
-            self.redirectToHostApp(type: .media)
-          }
-
         }.value
       } else {
         NSLog("%@", "[ERROR] Cannot load video content !\(String(describing: content))")
-        await self.dismissWithError(
+        await self.attachmentFailed(
           message: "Cannot load video content \(String(describing: content))")
       }
     }.value
   }
 
-  private func handlePdf(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
+  private func handlePdf(content: NSExtensionItem, attachment: NSItemProvider) async {
     await Task.detached {
       if let url = try? await attachment.loadItem(forTypeIdentifier: self.pdfContentType) as? URL {
         await Task { @MainActor in
 
-          await self.handleFileURL(content: content, url: url, index: index)
-
+          await self.handleFileURL(content: content, url: url)
         }.value
       } else {
         NSLog("%@", "[ERROR] Cannot load pdf content !\(String(describing: content))")
-        await self.dismissWithError(
+        await self.attachmentFailed(
           message: "Cannot load pdf content \(String(describing: content))")
       }
     }.value
   }
 
-  private func handleFiles(content: NSExtensionItem, attachment: NSItemProvider, index: Int) async {
+  private func handleFiles(content: NSExtensionItem, attachment: NSItemProvider) async {
     await Task.detached {
       if let url = try? await attachment.loadItem(forTypeIdentifier: self.fileURLType) as? URL {
         await Task { @MainActor in
 
-          await self.handleFileURL(content: content, url: url, index: index)
-
+          await self.handleFileURL(content: content, url: url)
         }.value
       } else {
         NSLog("%@", "[ERROR] Cannot load file content !\(String(describing: content))")
-        await self.dismissWithError(
+        await self.attachmentFailed(
           message: "Cannot load file content \(String(describing: content))")
       }
     }.value
   }
 
-  private func handleFileURL(content: NSExtensionItem, url: URL, index: Int) async {
+  private func handleFileURL(content: NSExtensionItem, url: URL) async {
     // Always copy
     let fileName = self.getFileName(from: url, type: .file)
     let fileExtension = self.getExtension(from: url, type: .file)
@@ -466,13 +453,6 @@ class ShareViewController: UIViewController {
           path: newPath.absoluteString, thumbnail: nil, fileName: fileName,
           fileSize: fileSize, width: nil, height: nil, duration: nil, mimeType: mimeType,
           type: .file))
-    }
-
-    if index == (content.attachments?.count)! - 1 {
-      let userDefaults = UserDefaults(suiteName: self.hostAppGroupIdentifier)
-      userDefaults?.set(self.toData(data: self.sharedMedia), forKey: self.sharedKey)
-      userDefaults?.synchronize()
-      self.redirectToHostApp(type: .file)
     }
   }
 
@@ -667,13 +647,11 @@ class ShareViewController: UIViewController {
     case file
   }
 
-  func toData(data: [WebUrl]) -> Data? {
-    let encodedData = try? JSONEncoder().encode(data)
-    return encodedData
-  }
-  func toData(data: [SharedMediaFile]) -> Data? {
-    let encodedData = try? JSONEncoder().encode(data)
-    return encodedData
+  // Payload read by ExpoShareIntentModule.swift, keep both in sync
+  struct SharedContent: Codable {
+    var files: [SharedMediaFile]
+    var weburls: [WebUrl]
+    var texts: [String]
   }
 }
 
