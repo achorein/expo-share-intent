@@ -60,8 +60,9 @@ public class ExpoShareIntentModule: Module {
             let userDefaults = UserDefaults(suiteName: appGroupIdentifier)
             if url.fragment == "media" {
                 if let key = url.host?.components(separatedBy: "=").last {
-                    if let json = userDefaults?.object(forKey: key) as? Data {
+                    if let json = userDefaults?.object(forKey: key) as? Data,
                         let sharedArray = decodeMedia(data: json)
+                    {
                         let sharedMediaFiles: [SharedMediaFile] = sharedArray.compactMap {
                             if let path = getAbsolutePath(for: $0.path) {
                                 if $0.type == .video && $0.thumbnail != nil {
@@ -91,8 +92,9 @@ public class ExpoShareIntentModule: Module {
                 }
             } else if url.fragment == "file" {
                 if let key = url.host?.components(separatedBy: "=").last {
-                    if let json = userDefaults?.object(forKey: key) as? Data {
+                    if let json = userDefaults?.object(forKey: key) as? Data,
                         let sharedArray = decodeMedia(data: json)
+                    {
                         let sharedMediaFiles: [SharedMediaFile] = sharedArray.compactMap {
                             if let path = getAbsolutePath(for: $0.path) {
                                 return SharedMediaFile.init(
@@ -110,8 +112,9 @@ public class ExpoShareIntentModule: Module {
                 }
             } else if url.fragment == "weburl" {
                 if let key = url.host?.components(separatedBy: "=").last {
-                    if let json = userDefaults?.object(forKey: key) as? Data {
+                    if let json = userDefaults?.object(forKey: key) as? Data,
                         let sharedArray = decodeWebUrl(data: json)
+                    {
                         let sharedWebUrls: [WebUrl] = sharedArray.compactMap {
                             return WebUrl.init(url: $0.url, meta: $0.meta)
                         }
@@ -212,13 +215,13 @@ public class ExpoShareIntentModule: Module {
         return url
     }
 
-    private func decodeMedia(data: Data) -> [SharedMediaFile] {
-        let encodedData = try? JSONDecoder().decode([SharedMediaFile].self, from: data)
-        return encodedData!
+    // Every share type is stored under the same key, so the payload may not match the type of the url
+    // (e.g. a previous `#media` url read after a link was shared): return nil instead of crashing.
+    private func decodeMedia(data: Data) -> [SharedMediaFile]? {
+        return try? JSONDecoder().decode([SharedMediaFile].self, from: data)
     }
-    private func decodeWebUrl(data: Data) -> [WebUrl] {
-        let encodedData = try? JSONDecoder().decode([WebUrl].self, from: data)
-        return encodedData!
+    private func decodeWebUrl(data: Data) -> [WebUrl]? {
+        return try? JSONDecoder().decode([WebUrl].self, from: data)
     }
 
     private func toJson(data: [SharedMediaFile]?) -> String? {
