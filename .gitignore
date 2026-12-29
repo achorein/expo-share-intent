@@ -57,5 +57,7 @@ example/*/.expo
 example/*/android
 example/*/ios
 
+docs/*
+
 # Custom
 .env
