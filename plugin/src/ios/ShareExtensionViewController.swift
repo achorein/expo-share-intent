@@ -26,21 +26,23 @@ class ShareViewController: UIViewController {
   let pkpassContentType: String = "com.apple.pkpass"
   let pdfContentType: String = UTType.pdf.identifier
   let vcardContentType: String = "public.vcard"
+  private var hasStarted: Bool = false
 
   override func viewDidLoad() {
     super.viewDidLoad()
     if hideView {
       view.backgroundColor = .clear
       view.isOpaque = false
-      handleViewLoad()
     }
   }
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    if !hideView {
-      handleViewLoad()
-    }
+    // Always wait for the end of the presentation, even when the view is hidden: completing the
+    // request while the source app is still presenting the extension can leave it frozen.
+    guard !hasStarted else { return }
+    hasStarted = true
+    handleViewLoad()
   }
 
   private func handleViewLoad() {
